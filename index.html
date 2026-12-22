@@ -115,6 +115,19 @@
   .settings-link { background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 4px; }
   dialog { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: min(420px, 92vw); }
   dialog::backdrop { background: rgba(0,0,0,.6); }
+  .win-marquee {
+    margin: 0 0 14px; padding: 13px 14px; border-radius: 12px;
+    background: linear-gradient(90deg, #8a5a00, #c9960a 45%, #8a5a00);
+    border: 1px solid #ffd54f; color: #fff; font-weight: 800; font-size: .95rem;
+    text-align: center; line-height: 1.35;
+    box-shadow: 0 4px 18px rgba(255, 193, 7, .35);
+    animation: win-glow 1.8s ease-in-out infinite alternate;
+  }
+  @keyframes win-glow {
+    from { box-shadow: 0 4px 14px rgba(255,193,7,.25); }
+    to { box-shadow: 0 4px 24px rgba(255,193,7,.55); }
+  }
+  .win-marquee b { color: #fff7d6; }
 </style>
 </head>
 <body>
@@ -137,6 +150,7 @@
 
   <!-- ====== Main screen ====== -->
   <div id="main" class="hidden">
+    <div id="win-banner" class="win-marquee hidden"></div>
     <div class="header-row">
       <div>
         <h1>🎰 Mis Quinielas</h1>
@@ -318,6 +332,7 @@ const App = {
         </div>
       </div>` + (html || '<div class="card" style="color:var(--muted)">Todavía no hay resultados cargados.</div>');
     await this.renderMyCheck();
+    await this.renderWinBanner();
   },
 
   async fetchCheckedAt() {
@@ -440,6 +455,48 @@ const App = {
     el.innerHTML = html || '<span style="color:var(--muted)">No tenés boletas para chequear.</span>';
     // refresh ticket list with the up-to-date caducada marks
     this.render();
+  },
+
+  todayAr() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+  },
+
+  fmtMoney(v) {
+    const n = typeof v === 'number' ? v : parseFloat(v || 0);
+    return '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  },
+
+  async renderWinBanner() {
+    const el = document.getElementById('win-banner');
+    if (!el) return;
+    try {
+      const res = await fetch(`${API}/repos/${this.cfg.repo}/contents/results/wins.json?t=${Date.now()}`, { headers: this.headers() });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      const content = new TextDecoder().decode(Uint8Array.from(atob(data.content.replace(/\s/g, '')), c => c.charCodeAt(0)));
+      const wins = JSON.parse(content).wins || [];
+      const today = this.todayAr();
+      // visible until the day before the next draw (hidden on the draw day)
+      const active = wins.filter(w => w.hide_from && today < w.hide_from);
+      if (!active.length) {
+        el.innerHTML = '';
+        el.classList.add('hidden');
+        return;
+      }
+      const gameLabel = g => g === 'quini6' ? 'Quini 6' : g === 'loto' ? 'Loto' : 'Telekino';
+      const detailText = w => (w.details || []).map(d => {
+        const mod = (d.modality || '').replace('_', ' ');
+        return `${d.aciertos} aciertos (${mod.charAt(0).toUpperCase() + mod.slice(1)})`;
+      }).join(' + ');
+      el.innerHTML = active.map(w => {
+        const detail = detailText(w);
+        return `🎉 ¡PRIMAZO! <b>${gameLabel(w.game)}</b> · Sorteo ${w.draw_id}${detail ? ' · ' + detail : ''} — Cobrar <b>${this.fmtMoney(w.amount)}</b>`;
+      }).join('<br>');
+      el.classList.remove('hidden');
+    } catch (e) {
+      el.innerHTML = '';
+      el.classList.add('hidden');
+    }
   },
 
   forget() {
